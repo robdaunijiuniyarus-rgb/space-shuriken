@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Space Shuriken - Full Game</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050817;color:#fff;font-family:Arial,sans-serif;touch-action:none}
+canvas{display:block;width:100vw;height:100vh}
+#hud{position:fixed;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;gap:5px;pointer-events:none;font-weight:bold;text-shadow:0 0 8px #42dfff;font-size:clamp(11px,3.1vw,15px)}
+.panel{background:#091a35eF;border:1px solid #2b7bb8;border-radius:9px;padding:7px 9px;min-width:0}
+#controls{position:fixed;bottom:22px;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:0 6vw}
+.pad{width:68px;height:68px;border-radius:50%;border:2px solid #63cfff;background:#0c285acc;color:white;font-size:26px;font-weight:bold;touch-action:none}
+#fire{width:82px;height:82px;background:#852477dd;border-color:#ff76c7;font-size:30px}
+#message{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#020512c9;text-align:center;padding:20px}
+.box{width:min(92vw,370px);background:#0b1430;border:1px solid #397fc4;border-radius:18px;padding:23px;box-shadow:0 0 30px #183f9b}
+h1{margin:0 0 10px;color:#70eaff;letter-spacing:2px;font-size:25px}
+button.start{border:0;border-radius:999px;padding:13px 27px;background:linear-gradient(90deg,#00b9ff,#7b5cff);color:white;font-size:16px;font-weight:bold;margin-top:12px}
+small{color:#b7c9ed;line-height:1.5}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div class="panel">SCORE: <span id="score">0</span></div>
+ <div class="panel">SPACE SHURIKEN<br>WAVE <span id="wave">1</span></div>
+ <div class="panel">LIFE: <span id="life">❤️❤️❤️</span></div>
+</div>
+<div id="controls">
+ <div><button class="pad" id="left">◀</button> <button class="pad" id="right">▶</button></div>
+ <button class="pad" id="fire">✦</button>
+</div>
+<div id="message"><div class="box">
+ <h1 id="heading">SPACE SHURIKEN</h1>
+ <p id="intro">अब दुश्मन तुरंत दिखाई देंगे। उन्हें शूरिकेन से हराएँ और अपना स्कोर बढ़ाएँ।</p>
+ <small>मोबाइल: ◀ ▶ से जहाज चलाएँ और ✦ दबाकर फायर करें।<br>कंप्यूटर: ← → या A/D, हमला: Space</small><br>
+ <button class="start" id="start">START GAME</button>
+</div></div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+let W=innerWidth,H=innerHeight,dpr=1,player,shots=[],enemies=[],particles=[],stars=[];
+let score=0,lives=3,wave=1,running=false,keys={left:false,right:false,fire:false},last=0,spawnClock=0,fireClock=0;
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);if(player)player.y=H-120;}
+addEventListener('resize',resize);resize();
+function hud(){$('score').textContent=score;$('wave').textContent=wave;$('life').textContent='❤️'.repeat(lives)+'🖤'.repeat(3-lives);}
+function makeEnemy(y=-25){let heavy=Math.random()<.22;enemies.push({x:35+Math.random()*Math.max(1,W-70),y,r:heavy?19:14,hp:heavy?3:1,max:heavy?3:1,speed:(heavy?1.05:1.55)+wave*.12,phase:Math.random()*6.28,heavy});}
+function reset(){score=0;lives=3;wave=1;shots=[];enemies=[];particles=[];stars=Array.from({length:100},()=>({x:Math.random()*W,y:Math.random()*H,size:Math.random()*1.8+.5,speed:Math.random()*1.4+.4}));player={x:W/2,y:H-120,r:17,inv:0};for(let i=0;i<4;i++)makeEnemy(100+i*75);spawnClock=70;fireClock=0;hud();}
+function start(){reset();running=true;$('message').style.display='none';last=performance.now();requestAnimationFrame(loop);}
+$('start').onclick=start;
+function gameOver(){running=false;$('heading').textContent='GAME OVER';$('intro').textContent='आपका स्कोर: '+score+' — फिर से खेलने के लिए बटन दबाएँ।';$('start').textContent='PLAY AGAIN';$('message').style.display='flex';}
+function hold(id,k){const b=$(id);b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true;b.setPointerCapture(e.pointerId)});for(const ev of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(ev,()=>keys[k]=false);}
+hold('left','left');hold('right','right');hold('fire','fire');
+addEventListener('keydown',e=>{let k=e.key.toLowerCase();if(k==='arrowleft'||k==='a')keys.left=true;if(k==='arrowright'||k==='d')keys.right=true;if(e.code==='Space'){keys.fire=true;e.preventDefault();}});
+addEventListener('keyup',e=>{let k=e.key.toLowerCase();if(k==='arrowleft'||k==='a')keys.left=false;if(k==='arrowright'||k==='d')keys.right=false;if(e.code==='Space')keys.fire=false;});
+function burst(x,y,color){for(let i=0;i<12;i++){let a=Math.random()*Math.PI*2,v=Math.random()*3+1;particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:28,color});}}
+function hitPlayer(){if(player.inv>0)return;lives--;player.inv=90;hud();if(lives<=0)gameOver();}
+function update(dt,t){
+ stars.forEach(s=>{s.y+=s.speed*dt;if(s.y>H){s.y=0;s.x=Math.random()*W;}});
+ if(keys.left)player.x-=5.2*dt;if(keys.right)player.x+=5.2*dt;player.x=Math.max(20,Math.min(W-20,player.x));
+ if(keys.fire&&fireClock<=0){shots.push({x:player.x,y:player.y-22,r:5,speed:9});fireClock=10;}fireClock-=dt;
+ spawnClock-=dt;if(spawnClock<=0){makeEnemy();spawnClock=Math.max(24,68-wave*4);}
+ shots.forEach(s=>s.y-=s.speed*dt);shots=shots.filter(s=>s.y>-20);
+ for(let i=enemies.length-1;i>=0;i--){let e=enemies[i];e.y+=e.speed*dt;e.x+=Math.sin(t/420+e.phase)*.85*dt;
+  let destroyed=false;
+  for(let j=shots.length-1;j>=0;j--){let b=shots[j];if(Math.hypot(e.x-b.x,e.y-b.y)<e.r+b.r){shots.splice(j,1);e.hp--;burst(b.x,b.y,'#65eaff');if(e.hp<=0){score+=e.heavy?30:10;burst(e.x,e.y,e.heavy?'#ff547e':'#a77bff');enemies.splice(i,1);destroyed=true;hud();}break;}}
+  if(destroyed)continue;
+  if(e.y>H+25){enemies.splice(i,1);hitPlayer();continue;}
+  if(player.inv<=0&&Math.hypot(e.x-player.x,e.y-player.y)<e.r+player.r){enemies.splice(i,1);burst(e.x,e.y,'#ff4d8d');hitPlayer();}
+ }
+ if(player.inv>0)player.inv-=dt;
+ particles.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;});particles=particles.filter(p=>p.life>0);
+ let nw=1+Math.floor(score/150);if(nw!==wave){wave=nw;hud();}
+}
+function draw(t){
+ ctx.clearRect(0,0,W,H);
+ let bg=ctx.createRadialGradient(W*.7,H*.3,10,W*.5,H*.5,Math.max(W,H));bg.addColorStop(0,'#171044');bg.addColorStop(1,'#030611');ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+ stars.forEach(s=>{ctx.globalAlpha=.45;ctx.fillStyle='#a6e7ff';ctx.fillRect(s.x,s.y,s.size,s.size*2.2);});ctx.globalAlpha=1;
+ shots.forEach(b=>{ctx.save();ctx.translate(b.x,b.y);ctx.rotate(t/80);ctx.shadowBlur=14;ctx.shadowColor='#ff62d2';ctx.strokeStyle='#ff79d8';ctx.lineWidth=3;ctx.beginPath();for(let i=0;i<8;i++){let a=i*Math.PI/4,r=i%2?4:10;ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r);}ctx.closePath();ctx.stroke();ctx.restore();});
+ enemies.forEach(e=>{ctx.save();ctx.translate(e.x,e.y);ctx.shadowBlur=16;ctx.shadowColor=e.heavy?'#ff334f':'#a35cff';ctx.fillStyle=e.heavy?'#b82e59':'#673bb4';ctx.strokeStyle=e.heavy?'#ff6982':'#c7a5ff';ctx.lineWidth=2;ctx.beginPath();for(let i=0;i<6;i++){let a=i*Math.PI/3;ctx.lineTo(Math.cos(a)*e.r,Math.sin(a)*e.r);}ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(0,0,3,0,Math.PI*2);ctx.fill();if(e.heavy){ctx.fillStyle='#ffb5c5';ctx.fillRect(-15,-e.r-8,30*(e.hp/e.max),3);}ctx.restore();});
+ particles.forEach(p=>{ctx.globalAlpha=Math.max(0,p.life/28);ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,3,3);});ctx.globalAlpha=1;
+ if(player&&(player.inv<=0||Math.floor(player.inv/6)%2===0)){ctx.save();ctx.translate(player.x,player.y);ctx.shadowBlur=20;ctx.shadowColor='#00d9ff';ctx.fillStyle='#37dfff';ctx.beginPath();ctx.moveTo(0,-24);ctx.lineTo(18,18);ctx.lineTo(0,10);ctx.lineTo(-18,18);ctx.closePath();ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(0,0,4,0,Math.PI*2);ctx.fill();ctx.restore();}
+}
+function loop(t){if(!running)return;let dt=Math.min((t-last)/16.67,2);last=t;update(dt,t);draw(t);if(running)requestAnimationFrame(loop);}
+draw(0);
+})();
+</script>
+</body></html>
